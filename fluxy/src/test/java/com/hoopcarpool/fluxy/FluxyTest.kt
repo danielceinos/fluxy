@@ -221,12 +221,11 @@ class FluxyTest {
             val job1 = GlobalScope.launch {
                 dispatcher.dispatchStrict(TestAction("1", 10))
             }
-            delay(1)
+            job1.join()
             val job2 = GlobalScope.launch {
                 dispatcher.dispatch(TestTwoAction("2"))
             }
 
-            job1.join()
             job2.join()
 
             Assert.assertTrue(storeOne.state.content == "1")
@@ -239,15 +238,15 @@ class FluxyTest {
         runBlocking {
             val states = mutableListOf<TestState>()
 
-            GlobalScope.launch {
+            val collector = GlobalScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 storeOne.flow(false).take(1).collect {
                     states.add(it)
                 }
             }
-            delay(1)
             dispatcher.dispatch(TestOneAction("test"))
             dispatcher.dispatch(TestOneAction("test"))
             dispatcher.dispatch(TestOneAction("test"))
+            collector.join()
 
             Assert.assertTrue(states.size == 1)
             Assert.assertTrue(storeOne.state.content == "test")

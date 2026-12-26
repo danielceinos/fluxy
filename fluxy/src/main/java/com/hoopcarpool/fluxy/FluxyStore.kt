@@ -166,8 +166,10 @@ abstract class FluxyStore<STATE : Any> {
     internal suspend fun dispatchAsync(action: BaseAction): STATE? {
         val oldState = state
         @Suppress("UNCHECKED_CAST")
-        (asyncReducers[action::class] as? suspend (BaseAction) -> Unit)?.invoke(action)
-        if (oldState != state) state else null
+        return (asyncReducers[action::class] as? suspend (BaseAction) -> Unit)?.let {
+            it.invoke(action)
+            if (oldState != state) state else null
+        }
     }
 
     /**
