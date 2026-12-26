@@ -1,6 +1,9 @@
 package com.hoopcarpool.fluxy
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
@@ -19,6 +22,8 @@ class Dispatcher(
 ) {
 
     private val dispatchLock = ReentrantReadWriteLock()
+    private val strictMutex = Mutex()
+    private val strictAsyncDispatchThread = ThreadLocal<Boolean>()
     private var initialized = false
 
     /**
@@ -60,7 +65,12 @@ class Dispatcher(
      * This method allows only one action to be dispatched at the same time.
      */
     fun dispatchStrict(action: BaseAction) {
-        dispatchLock.writeLock().withLock { proceed(action) }
+        if (strictAsyncDispatchThread.get() == true) {
+            throw IllegalStateException("Cannot dispatch a strict action from inside a strict async reducer")
+        }
+        runBlocking {
+            strictMutex.withLock { proceed(action) }
+        }
     }
 
     /**
@@ -68,13 +78,39 @@ class Dispatcher(
      */
     @FluxyPreview
     suspend fun dispatchAsync(action: AsyncAction) {
-        withContext(Dispatchers.IO) {
-            proceed(action)
+        if (strict) {
+            if (strictAsyncDispatchThread.get() == true) {
+                throw IllegalStateException("Cannot dispatch a strict action from inside a strict async reducer")
+            }
+            strictMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    strictAsyncDispatchThread.set(true)
+                    try {
+                        proceedAsync(action)
+                    } finally {
+                        strictAsyncDispatchThread.remove()
+                    }
+                }
+            }
+        } else {
+            withContext(Dispatchers.IO) { proceedAsync(action) }
         }
     }
 
     private fun proceed(action: BaseAction): List<StoresChanges> {
         return RealFluxyChain(interceptors).proceed(action)
+    }
+
+    @FluxyPreview
+    private suspend fun proceedAsync(action: BaseAction): List<StoresChanges> {
+        val storesChanged = mutableListOf<StoresChanges>()
+        stores.forEach { store ->
+            if (store.canHandleAsync(action)) {
+                val newState = store.dispatchAsync(action)
+                if (newState != null) storesChanged.add(StoresChanges(store, newState))
+            }
+        }
+        return storesChanged
     }
 
     private fun logInit() {

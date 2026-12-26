@@ -3,6 +3,7 @@ package com.hoopcarpool.fluxy
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.milliseconds
@@ -13,6 +14,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreRegressionTest {
+
+    private data class TestAsyncAction(val content: String, val delayMillis: Long = 0) : AsyncAction
+
+    private class AsyncReducerStore : FluxyStore<TestState>(TestState()) {
+        override fun init() {
+            asyncReduce<TestAsyncAction> {
+                delay(it.delayMillis)
+                state.copy(content = it.content).asNewState()
+            }
+        }
+    }
 
     private data class FailingAction(val message: String) : BaseAction
     private data class RecoverAction(val content: String) : BaseAction
@@ -207,6 +219,36 @@ class CoreRegressionTest {
             runBlocking {
                 store.waitFor(timeout = 50.milliseconds) { it.result }
             }
+        }
+
+        @Test
+        fun `async reducer updates state without runBlocking`() = runBlocking {
+            val store = AsyncReducerStore()
+            val dispatcher = Dispatcher(NoOpLogger())
+            dispatcher.stores = listOf(store)
+
+            dispatcher.dispatchAsync(TestAsyncAction("async", 10))
+
+            assertEquals("async", store.state.content)
+        }
+
+        @Test
+        fun `dispatchAsync respects strict mode`() = runBlocking {
+            val store = AsyncReducerStore()
+            val dispatcher = Dispatcher(NoOpLogger(), strict = true)
+            dispatcher.stores = listOf(store)
+
+            val first = async {
+                dispatcher.dispatchAsync(TestAsyncAction("first", 50))
+            }
+            val second = async {
+                dispatcher.dispatchAsync(TestAsyncAction("second", 10))
+            }
+
+            first.await()
+            second.await()
+
+            assertEquals("second", store.state.content)
         }
     }
 }
