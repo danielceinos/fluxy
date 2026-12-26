@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.lang.reflect.ParameterizedType
@@ -31,6 +30,9 @@ abstract class FluxyStore<STATE : Any> {
      */
     @PublishedApi
     internal val reducers: MutableMap<KClass<*>, (BaseAction) -> Unit> = mutableMapOf()
+
+    @PublishedApi
+    internal val asyncReducers: MutableMap<KClass<*>, suspend (BaseAction) -> Unit> = mutableMapOf()
 
     private val stateFlow: MutableStateFlow<STATE>
     private val changes: MutableSharedFlow<STATE>
@@ -122,16 +124,22 @@ abstract class FluxyStore<STATE : Any> {
     }
 
     inline fun <reified A : BaseAction> reduce(noinline block: (A) -> Unit) {
+        if (asyncReducers[A::class] != null) throw DuplicateReducerException("${A::class}")
         reducers.addNew(A::class, block)
     }
 
     @FluxyPreview
     inline fun <reified A : AsyncAction> asyncReduce(noinline block: suspend (A) -> Unit) {
-        reducers.addNew(A::class) { t: A -> runBlocking { block(t) } }
+        if (reducers[A::class] != null) throw DuplicateReducerException("${A::class}")
+        asyncReducers.addNewAsync(A::class, block)
     }
 
     /** Returns if the store has a reducer for a [BaseAction] */
-    fun canHandle(action: BaseAction): Boolean = reducers.containsKey(action::class)
+    fun canHandle(action: BaseAction): Boolean =
+        reducers.containsKey(action::class) || asyncReducers.containsKey(action::class)
+
+    internal fun canHandleAsync(action: BaseAction): Boolean =
+        asyncReducers.containsKey(action::class)
 
     /**
      * Execute the reducer for a given [BaseAction]
@@ -155,6 +163,13 @@ abstract class FluxyStore<STATE : Any> {
         }
     }
 
+    internal suspend fun dispatchAsync(action: BaseAction): STATE? {
+        val oldState = state
+        @Suppress("UNCHECKED_CAST")
+        (asyncReducers[action::class] as? suspend (BaseAction) -> Unit)?.invoke(action)
+        if (oldState != state) state else null
+    }
+
     /**
      * Holder for reducers functions
      *
@@ -165,6 +180,16 @@ abstract class FluxyStore<STATE : Any> {
     internal fun <T : BaseAction> MutableMap<KClass<*>, (BaseAction) -> Unit>.addNew(clazz: KClass<T>, cb: (T) -> Unit) {
         if (this[clazz] != null) throw DuplicateReducerException("$clazz")
         this[clazz] = cb as (BaseAction) -> Unit
+    }
+
+    @PublishedApi
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T : BaseAction> MutableMap<KClass<*>, suspend (BaseAction) -> Unit>.addNewAsync(
+        clazz: KClass<T>,
+        cb: suspend (T) -> Unit
+    ) {
+        if (this[clazz] != null) throw DuplicateReducerException("$clazz")
+        this[clazz] = cb as suspend (BaseAction) -> Unit
     }
 
     /**

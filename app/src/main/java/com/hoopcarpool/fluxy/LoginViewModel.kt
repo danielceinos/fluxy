@@ -45,20 +45,51 @@ class LoginViewModel(
                     origin = {
                         dispatcher.dispatch(LoginAction(username, password))
                         val result = loginController.doLogin(username, password)
+                        if (requestId != loginRequestId) {
+                            return@next ConcludedResult.Failure<String>(
+                                Exception("Login request cancelled")
+                            )
+                        }
                         dispatcher.dispatch(LoginResultAction(result))
                         loginStore.onConcluded { it.loginResult }
                     },
-                    onSuccess = { dispatcher.dispatch(LoadAccountAction(username)) },
-                    onFailure = { publishSideEffect(LoginError(it.exception)) }
+                    onSuccess = {
+                        if (requestId == loginRequestId) {
+                            dispatcher.dispatch(LoadAccountAction(username))
+                        }
+                    },
+                    onFailure = {
+                        if (requestId == loginRequestId) {
+                            publishSideEffect(LoginError(it.exception))
+                        }
+                    }
                 )
                 .next(
                     origin = {
+                        if (requestId != loginRequestId) {
+                            return@next ConcludedResult.Failure<Account>(
+                                Exception("Login request cancelled")
+                            )
+                        }
                         val result = accountController.fetchAccount(username)
+                        if (requestId != loginRequestId) {
+                            return@next ConcludedResult.Failure<Account>(
+                                Exception("Login request cancelled")
+                            )
+                        }
                         dispatcher.dispatch(LoadAccountResultAction(result))
                         accountStore.onConcluded { it.accountResult }
                     },
-                    onSuccess = { publishSideEffect(GoHome()) },
-                    onFailure = { publishSideEffect(LoginError(it.exception)) }
+                    onSuccess = {
+                        if (requestId == loginRequestId) {
+                            publishSideEffect(GoHome())
+                        }
+                    },
+                    onFailure = {
+                        if (requestId == loginRequestId) {
+                            publishSideEffect(LoginError(it.exception))
+                        }
+                    }
                 )
                 .onFinally {
                     if (requestId == loginRequestId) {
