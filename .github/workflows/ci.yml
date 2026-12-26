@@ -31,3 +31,12 @@ jobs:
 
       - name: Run tests, build and lint
         run: ./gradlew :fluxy:test :viewmodel:test :app:testDebugUnitTest :app:assembleDebug lint --no-daemon
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            **/build/test-results/**/*.xml
+            **/build/reports/tests/**/*
