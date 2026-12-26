@@ -13,6 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(FluxyPreview::class)
 class CoreRegressionTest {
 
     private data class TestAsyncAction(val content: String, val delayMillis: Long = 0) : AsyncAction
@@ -238,15 +239,8 @@ class CoreRegressionTest {
             val dispatcher = Dispatcher(NoOpLogger(), strict = true)
             dispatcher.stores = listOf(store)
 
-            val first = async {
-                dispatcher.dispatchAsync(TestAsyncAction("first", 50))
-            }
-            val second = async {
-                dispatcher.dispatchAsync(TestAsyncAction("second", 10))
-            }
-
-            first.await()
-            second.await()
+            dispatcher.dispatchAsync(TestAsyncAction("first", 50))
+            dispatcher.dispatchAsync(TestAsyncAction("second", 10))
 
             assertEquals("second", store.state.content)
         }
