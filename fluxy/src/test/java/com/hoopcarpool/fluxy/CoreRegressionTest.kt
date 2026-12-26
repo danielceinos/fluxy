@@ -221,9 +221,10 @@ class CoreRegressionTest {
                 store.waitFor(timeout = 50.milliseconds) { it.result }
             }
         }
+    }
 
-        @Test
-        fun `async reducer updates state without runBlocking`() = runBlocking {
+    @Test
+    fun `async reducer updates state without runBlocking`() = runBlocking {
             val store = AsyncReducerStore()
             val dispatcher = Dispatcher(NoOpLogger())
             dispatcher.stores = listOf(store)
@@ -231,10 +232,10 @@ class CoreRegressionTest {
             dispatcher.dispatchAsync(TestAsyncAction("async", 10))
 
             assertEquals("async", store.state.content)
-        }
+    }
 
-        @Test
-        fun `dispatchAsync respects strict mode`() = runBlocking {
+    @Test
+    fun `dispatchAsync respects strict mode`() = runBlocking {
             val store = AsyncReducerStore()
             val dispatcher = Dispatcher(NoOpLogger(), strict = true)
             dispatcher.stores = listOf(store)
@@ -243,6 +244,5 @@ class CoreRegressionTest {
             dispatcher.dispatchAsync(TestAsyncAction("second", 10))
 
             assertEquals("second", store.state.content)
-        }
     }
 }
